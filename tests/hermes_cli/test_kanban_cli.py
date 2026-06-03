@@ -166,6 +166,45 @@ def test_run_slash_json_output(kanban_home):
     assert payload["status"] == "ready"
 
 
+def test_run_slash_swarm_saas_mvp_preset_creates_seven_workers(kanban_home):
+    out = kc.run_slash(
+        "swarm 'Build a URL audit SaaS for local businesses' "
+        "--preset saas-mvp --verifier qa-lead --synthesizer founder --json"
+    )
+    payload = json.loads(out)
+    assert len(payload["worker_ids"]) == 7
+
+    with kb.connect() as conn:
+        tasks = kb.list_tasks(conn)
+    assert any(task.title == "SaaS MVP Research Agent" for task in tasks)
+    assert any(task.title == "Verify SaaS MVP swarm outputs" for task in tasks)
+    assert any(task.title == "Synthesize SaaS MVP blueprint" for task in tasks)
+
+
+def test_run_slash_swarm_preset_rejects_manual_worker_mix(kanban_home):
+    out = kc.run_slash(
+        "swarm 'Build a thing' --preset saas-mvp --worker research:Research "
+        "--verifier reviewer --synthesizer writer"
+    )
+    assert "cannot be combined with --worker" in out
+
+
+def test_run_slash_swarm_role_profile_requires_preset(kanban_home):
+    out = kc.run_slash(
+        "swarm 'Build a thing' --worker research:Research --role-profile qa=reviewer "
+        "--verifier reviewer --synthesizer writer"
+    )
+    assert "--role-profile requires --preset saas-mvp" in out
+
+
+def test_run_slash_swarm_role_profile_rejects_unknown_role(kanban_home):
+    out = kc.run_slash(
+        "swarm 'Build a thing' --preset saas-mvp --role-profile copy=growth "
+        "--verifier reviewer --synthesizer writer"
+    )
+    assert "unknown preset role" in out
+
+
 def test_run_slash_dispatch_dry_run_counts(kanban_home):
     kc.run_slash("create 'a' --assignee alice")
     kc.run_slash("create 'b' --assignee bob")

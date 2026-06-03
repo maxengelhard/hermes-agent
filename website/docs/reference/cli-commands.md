@@ -417,6 +417,7 @@ Multi-profile, multi-project collaboration board. Each install can host many boa
 | `boards rename <slug> "<name>"` | Change a board's display name. Slug is immutable. |
 | `boards rm <slug>` | Archive (default) or hard-delete a board. `--delete` skips the archive step. Archived boards move to `boards/_archived/<slug>-<ts>/`. Refused for `default`. |
 | `create "<title>"` | Create a new task on the active board. Flags: `--body`, `--assignee`, `--parent` (repeatable), `--workspace scratch\|worktree\|dir:<path>`, `--tenant`, `--priority`, `--triage`, `--idempotency-key`, `--max-runtime`, `--max-retries`, `--skill` (repeatable). |
+| `swarm "<goal>"` | Create a durable swarm graph: parallel workers → verifier → synthesizer. Provide workers manually with repeatable `--worker PROFILE:TITLE[:SKILL,SKILL]`, or use `--preset saas-mvp` for the built-in 7-agent SaaS MVP team (research, product, UX, frontend, backend, QA, launch). Required flags: `--verifier <profile>`, `--synthesizer <profile>`. Presets can be remapped with repeatable `--role-profile ROLE=PROFILE`. |
 | `list` / `ls` | List tasks on the active board. Filter with `--mine`, `--assignee`, `--status`, `--tenant`, `--archived`, `--json`. |
 | `show <id>` | Show a task with comments and events. `--json` for machine output. |
 | `assign <id> <profile>` | Assign or reassign. Use `none` to unassign. Refused while task is running. |

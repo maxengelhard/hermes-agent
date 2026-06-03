@@ -362,6 +362,19 @@ def build_parser(parent_subparsers: argparse._SubParsersAction) -> argparse.Argu
         metavar="PROFILE:TITLE[:SKILL,SKILL]",
         help="Parallel worker card (repeatable)",
     )
+    p_swarm.add_argument(
+        "--preset",
+        choices=("saas-mvp",),
+        default=None,
+        help="Use a built-in worker topology. 'saas-mvp' creates the 7-agent SaaS MVP swarm: research, product, UX, frontend, backend, QA, launch.",
+    )
+    p_swarm.add_argument(
+        "--role-profile",
+        action="append",
+        default=[],
+        metavar="ROLE=PROFILE",
+        help="For presets, route a role to a specific Hermes profile (repeatable). Example: --role-profile qa=reviewer",
+    )
     p_swarm.add_argument("--verifier", required=True, help="Verifier profile")
     p_swarm.add_argument("--synthesizer", required=True, help="Synthesizer/writer profile")
     p_swarm.add_argument("--tenant", default=None, help="Tenant namespace")
@@ -1360,27 +1373,63 @@ def _cmd_create(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_role_profile_args(raw_values: list[str]) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for raw in raw_values:
+        if "=" not in raw:
+            raise ValueError("role-profile must be ROLE=PROFILE")
+        role, profile = [part.strip() for part in raw.split("=", 1)]
+        if not role or not profile:
+            raise ValueError("role-profile must be ROLE=PROFILE with non-empty values")
+        if role not in ks.SAAS_MVP_ROLE_ORDER:
+            allowed = ", ".join(ks.SAAS_MVP_ROLE_ORDER)
+            raise ValueError(f"unknown preset role '{role}' (allowed: {allowed})")
+        mapping[role] = profile
+    return mapping
+
+
 def _cmd_swarm(args: argparse.Namespace) -> int:
     try:
-        workers = [ks.parse_worker_arg(raw) for raw in (args.worker or [])]
+        role_profiles = _parse_role_profile_args(getattr(args, "role_profile", []) or [])
+        if args.preset == "saas-mvp":
+            if args.worker:
+                raise ValueError("--preset saas-mvp cannot be combined with --worker; use --role-profile to remap preset roles")
+            workers = []
+        else:
+            if role_profiles:
+                raise ValueError("--role-profile requires --preset saas-mvp")
+            workers = [ks.parse_worker_arg(raw) for raw in (args.worker or [])]
     except ValueError as exc:
         print(f"kanban swarm: {exc}", file=sys.stderr)
         return 2
-    if not workers:
+    if not workers and args.preset != "saas-mvp":
         print("kanban swarm: at least one --worker is required", file=sys.stderr)
         return 2
     with kb.connect() as conn:
-        created = ks.create_swarm(
-            conn,
-            goal=args.goal,
-            workers=workers,
-            verifier_assignee=args.verifier,
-            synthesizer_assignee=args.synthesizer,
-            tenant=args.tenant,
-            created_by=args.created_by or _profile_author(),
-            priority=args.priority,
-            idempotency_key=getattr(args, "idempotency_key", None),
-        )
+        if args.preset == "saas-mvp":
+            created = ks.create_saas_mvp_swarm(
+                conn,
+                goal=args.goal,
+                verifier_assignee=args.verifier,
+                synthesizer_assignee=args.synthesizer,
+                profile_map=role_profiles,
+                tenant=args.tenant,
+                created_by=args.created_by or _profile_author(),
+                priority=args.priority,
+                idempotency_key=getattr(args, "idempotency_key", None),
+            )
+        else:
+            created = ks.create_swarm(
+                conn,
+                goal=args.goal,
+                workers=workers,
+                verifier_assignee=args.verifier,
+                synthesizer_assignee=args.synthesizer,
+                tenant=args.tenant,
+                created_by=args.created_by or _profile_author(),
+                priority=args.priority,
+                idempotency_key=getattr(args, "idempotency_key", None),
+            )
     if getattr(args, "json", False):
         print(json.dumps(created.as_dict(), indent=2, ensure_ascii=False))
     else:
