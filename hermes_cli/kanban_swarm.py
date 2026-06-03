@@ -25,6 +25,61 @@ from hermes_cli import kanban_db as kb
 
 BLACKBOARD_PREFIX = "[swarm:blackboard] "
 
+SAAS_MVP_ROLE_ORDER = (
+    "research",
+    "product",
+    "ux",
+    "frontend",
+    "backend",
+    "qa",
+    "launch",
+)
+
+SAAS_MVP_ROLE_SPECS: dict[str, dict[str, Any]] = {
+    "research": {
+        "title": "SaaS MVP Research Agent",
+        "skills": ["spike"],
+        "brief": "validate the market, target customer, competitors, use cases, alternatives, and willingness-to-pay signals.",
+        "artifact": "Market validation memo with customer segments, strongest pain, competitor gaps, and positioning implications.",
+    },
+    "product": {
+        "title": "SaaS MVP Product Agent",
+        "skills": ["writing-plans"],
+        "brief": "Define the smallest coherent MVP scope, core workflow, pricing hypothesis, activation moment, and what to cut.",
+        "artifact": "MVP product spec with screens, features, out-of-scope list, metrics, and pricing hypothesis.",
+    },
+    "ux": {
+        "title": "SaaS MVP UX Agent",
+        "skills": ["writing-plans"],
+        "brief": "Design the end-to-end user journey, information architecture, screen states, empty/error states, and output/report layout.",
+        "artifact": "UX flow with step-by-step journey, screen hierarchy, required states, and UX risks.",
+    },
+    "frontend": {
+        "title": "SaaS MVP Frontend Agent",
+        "skills": ["test-driven-development"],
+        "brief": "Plan the UI structure, component tree, client-side states, accessibility considerations, and frontend implementation slices.",
+        "artifact": "Frontend build plan with components, props/state, routes, fixtures, and test strategy.",
+    },
+    "backend": {
+        "title": "SaaS MVP Backend Agent",
+        "skills": ["test-driven-development"],
+        "brief": "Design the scoring/logic engine, API shape, data model, integrations, background work, and explainability boundaries.",
+        "artifact": "Backend/API spec with data model, scoring rubric, endpoint contracts, failure modes, and tests.",
+    },
+    "qa": {
+        "title": "SaaS MVP QA Agent",
+        "skills": ["requesting-code-review", "systematic-debugging"],
+        "brief": "QA attacks the full plan: find edge cases, contradictions, missing states, false claims, privacy/safety risks, and launch blockers.",
+        "artifact": "Blocker report with must-fix issues, acceptance criteria, test matrix, and human-review gates.",
+    },
+    "launch": {
+        "title": "SaaS MVP Launch Agent",
+        "skills": ["consumer-app-growth-monetization"],
+        "brief": "Create positioning, landing page copy, launch post, cold/warm outreach, ICP-specific hooks, and validation plan.",
+        "artifact": "Launch kit with one-line positioning, landing page sections, social post, outreach email, and first-user plan.",
+    },
+}
+
 
 @dataclass(frozen=True)
 class SwarmWorkerSpec:
@@ -219,6 +274,126 @@ def create_swarm(
         author=created_by,
         key="topology",
         value=created.as_dict() | {"goal": goal},
+    )
+    return created
+
+
+def _validate_saas_mvp_profile_map(
+    profile_map: Optional[dict[str, str]],
+) -> dict[str, str]:
+    if not profile_map:
+        return {}
+    normalized: dict[str, str] = {}
+    for raw_role, raw_profile in profile_map.items():
+        role = str(raw_role).strip()
+        profile = str(raw_profile).strip()
+        if role not in SAAS_MVP_ROLE_ORDER:
+            allowed = ", ".join(SAAS_MVP_ROLE_ORDER)
+            raise ValueError(f"unknown SaaS MVP role '{role}' (allowed: {allowed})")
+        if not profile:
+            raise ValueError(f"profile for SaaS MVP role '{role}' cannot be empty")
+        normalized[role] = profile
+    return normalized
+
+
+def build_saas_mvp_workers(
+    goal: str,
+    *,
+    profile_map: Optional[dict[str, str]] = None,
+) -> list[SwarmWorkerSpec]:
+    """Return the canonical seven-agent SaaS MVP worker cards.
+
+    ``profile_map`` lets callers route a role to an existing Hermes profile
+    without changing the role semantics, e.g. ``{"qa": "reviewer"}``.
+    Missing roles default to the role name itself.
+    """
+
+    goal = _require_text(goal, "goal")
+    profile_map = _validate_saas_mvp_profile_map(profile_map)
+    workers: list[SwarmWorkerSpec] = []
+    for role in SAAS_MVP_ROLE_ORDER:
+        spec = SAAS_MVP_ROLE_SPECS[role]
+        role_title = str(spec["title"])
+        brief = str(spec["brief"])
+        artifact = str(spec["artifact"])
+        body = (
+            f"You are the {role_title}. Work independently first; do not "
+            "solve other roles' jobs unless needed to state an interface.\n\n"
+            f"SaaS idea / core workflow:\n{goal}\n\n"
+            f"Lane ownership:\n{brief}\n\n"
+            f"Required artifact:\n{artifact}\n\n"
+            "Output requirements:\n"
+            "- Make assumptions explicit.\n"
+            "- Include concrete decisions, not vague advice.\n"
+            "- List dependencies on other roles as named handoff items.\n"
+            "- Put machine-readable highlights in completion metadata when possible.\n"
+        )
+        workers.append(
+            SwarmWorkerSpec(
+                profile=profile_map.get(role, role),
+                title=role_title,
+                body=body,
+                skills=list(spec.get("skills", [])),
+            )
+        )
+    return workers
+
+
+def create_saas_mvp_swarm(
+    conn: sqlite3.Connection,
+    *,
+    goal: str,
+    verifier_assignee: str,
+    synthesizer_assignee: str,
+    profile_map: Optional[dict[str, str]] = None,
+    tenant: Optional[str] = None,
+    created_by: str = "swarm-orchestrator",
+    workspace_kind: str = "scratch",
+    workspace_path: Optional[str] = None,
+    priority: int = 0,
+    idempotency_key: Optional[str] = None,
+) -> SwarmCreated:
+    """Create the durable 7-agent SaaS MVP swarm preset.
+
+    Topology: seven parallel specialists (research/product/ux/frontend/backend/
+    qa/launch) → verifier gate → synthesizer blueprint.
+    """
+
+    workers = build_saas_mvp_workers(goal, profile_map=profile_map)
+    validated_profile_map = _validate_saas_mvp_profile_map(profile_map)
+    created = create_swarm(
+        conn,
+        goal=goal,
+        workers=workers,
+        verifier_assignee=verifier_assignee,
+        synthesizer_assignee=synthesizer_assignee,
+        root_title=f"SaaS MVP Swarm: {goal.splitlines()[0][:72]}",
+        verifier_title="Verify SaaS MVP swarm outputs",
+        synthesizer_title="Synthesize SaaS MVP blueprint",
+        tenant=tenant,
+        created_by=created_by,
+        workspace_kind=workspace_kind,
+        workspace_path=workspace_path,
+        priority=priority,
+        idempotency_key=idempotency_key,
+    )
+    existing_board = latest_blackboard(conn, created.root_id)
+    existing_topology = existing_board.get("topology")
+    if isinstance(existing_topology, dict) and existing_topology.get("preset") == "saas-mvp-7-agent":
+        return created
+
+    post_blackboard_update(
+        conn,
+        created.root_id,
+        author=created_by,
+        key="topology",
+        value=created.as_dict()
+        | {
+            "goal": goal,
+            "preset": "saas-mvp-7-agent",
+            "worker_roles": list(SAAS_MVP_ROLE_ORDER),
+            "profile_map": validated_profile_map,
+        },
     )
     return created
 

@@ -209,6 +209,44 @@ hermes kanban stats
 
 When the dispatcher picks up `t_abcd` and spawns the `researcher` profile, the very first thing that worker's model does is call `kanban_show()` to read its task. It doesn't run `hermes kanban show t_abcd`.
 
+### 7-agent SaaS MVP swarm preset
+
+For the "small AI company around a SaaS idea" workflow, `hermes kanban swarm --preset saas-mvp` creates the whole topology in one command:
+
+```bash
+hermes kanban swarm \
+  "Build an AI Website Audit SaaS for local service businesses. Target users are freelancers, agency owners, local SEO consultants, and web designers. Core workflow: user enters a local business URL → app audits the website → generates a score, issues list, improvement checklist, client report, and cold email." \
+  --preset saas-mvp \
+  --verifier qa-lead \
+  --synthesizer founder-chief-of-staff
+```
+
+The preset creates seven parallel worker cards and dependency-gates them through a verifier and synthesizer:
+
+| Role | Owns |
+|---|---|
+| Research | Market, ICP, competitors, use cases, willingness-to-pay signals |
+| Product | MVP scope, feature cuts, pricing hypothesis, activation moment |
+| UX | User flow, screens, output/report layout, empty/error states |
+| Frontend | Component tree, routes, client states, accessibility, frontend test plan |
+| Backend | Scoring/logic engine, API contracts, data model, integrations, explainability |
+| QA | Edge cases, contradictions, missing states, false claims, privacy/safety risks |
+| Launch | Positioning, landing page, launch post, outreach, validation plan |
+
+By default each role is assigned to a profile with the same name (`research`, `product`, `ux`, `frontend`, `backend`, `qa`, `launch`). If your install uses different profile names, remap roles:
+
+```bash
+hermes kanban swarm "Build a payroll onboarding SaaS for SMBs" \
+  --preset saas-mvp \
+  --role-profile research=market-intel \
+  --role-profile qa=reviewer \
+  --role-profile launch=growth \
+  --verifier reviewer \
+  --synthesizer founder
+```
+
+The root card is completed immediately and remains the shared blackboard. Worker cards start `ready`; the verifier stays `todo` until all seven workers complete; the synthesizer stays `todo` until the verifier passes. Use this when the work should survive restarts, appear on the dashboard, or be handled by named persistent profiles. For short in-turn fan-out, use [`delegate_task`](./delegation.md) instead.
+
 ### Gateway-embedded dispatcher (default)
 
 The dispatcher runs inside the gateway process. Nothing to install, no
